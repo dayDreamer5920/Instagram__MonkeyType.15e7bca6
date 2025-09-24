@@ -223,7 +223,7 @@ class CallTraceRow(CallTraceThunk):
         return NotImplemented
 
 
-def serialize_traces(traces: Iterable[CallTrace]) -> Iterable[CallTraceRow]:
+def serialize_traces(traces: Iterable[CallTrace]) ->Iterable[CallTraceRow]:
     """Serialize an iterable of CallTraces to an iterable of CallTraceRow.
 
     Catches and logs exceptions, so a failure to serialize one CallTrace doesn't
@@ -233,5 +233,11 @@ def serialize_traces(traces: Iterable[CallTrace]) -> Iterable[CallTraceRow]:
     for trace in traces:
         try:
             yield CallTraceRow.from_trace(trace)
-        except Exception:
-            logger.exception("Failed to serialize trace")
+        except Exception as e:
+            logger.warning(
+                "Failed to serialize trace for %s.%s: %s",
+                trace.func.__module__,
+                trace.func.__qualname__,
+                e,
+                exc_info=True,
+            )
