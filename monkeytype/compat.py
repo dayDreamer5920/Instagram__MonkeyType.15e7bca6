@@ -25,8 +25,17 @@ def is_any(typ: Any) -> bool:
     return typ is Any
 
 
-def is_union(typ: Any) -> bool:
-    return typ is Union or is_generic(typ) and typ.__origin__ is Union
+def is_union(typ: Any) ->bool:
+    """TODO: Implement this function"""
+    if typ is Union:
+        return True
+    if hasattr(typ, "__origin__"):
+        if typ.__origin__ is Union:
+            return True
+        # Python 3.10+ union type (X | Y)
+        if typ.__origin__ is getattr(types, "UnionType", None):
+            return True
+    return False
 
 
 try:
