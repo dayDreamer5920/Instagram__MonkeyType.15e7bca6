@@ -102,9 +102,15 @@ class ImportMap(DefaultDict[Any, Any]):
 
 
 def _get_import_for_qualname(qualname: str) -> str:
-    # Nested classes are annotated using the path from the root class
-    # (e.g. Parent.Child, where Child is defined inside Parent)
-    return qualname.split(".")[0]
+    """Extract the base name from a qualified name for import purposes.
+    
+    Args:
+        qualname: The qualified name (e.g., 'module.Class.method' or 'function')
+    
+    Returns:
+        The base name to import (e.g., 'method' or 'function')
+    """
+    return qualname.split('.')[-1]
 
 
 def get_imports_for_annotation(anno: Any) -> ImportMap:
