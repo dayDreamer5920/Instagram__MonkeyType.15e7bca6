@@ -133,5 +133,6 @@ class AggregatorInterface(Generic[T]):
     def add(self, event: T) -> None:
         pass
 
-    def aggregate(self) -> List[AggregatedItem]:
-        return []
+    def aggregate(self) ->List[AggregatedItem]:
+        """TODO: Implement this function"""
+        pass
