@@ -900,20 +900,21 @@ class StubIndexBuilder(CallTraceLogger):
     """Builds type stub index directly from collected call traces."""
 
     def __init__(self, module_re: str, max_typed_dict_size: int) -> None:
-        self.re = re.compile(module_re)
-        self.index: DefaultDict[Callable[..., Any], Set[CallTrace]] = (
-            collections.defaultdict(set)
-        )
+        """Initialize the builder with a module regex pattern and max typed dict size."""
+        self.module_re = re.compile(module_re)
         self.max_typed_dict_size = max_typed_dict_size
+        self.traces: List[CallTrace] = []
 
     def log(self, trace: CallTrace) -> None:
-        if not self.re.match(trace.funcname):
-            return
-        self.index[trace.func].add(trace)
+        """Log a trace if it matches the module regex pattern."""
+        if self.module_re.match(trace.func.__module__):
+            self.traces.append(trace)
 
     def get_stubs(self) -> Dict[str, ModuleStub]:
-        defs = (
-            get_updated_definition(func, traces, self.max_typed_dict_size)
-            for func, traces in self.index.items()
+        """Generate and return module stubs from all collected traces."""
+        return build_module_stubs_from_traces(
+            self.traces,
+            self.max_typed_dict_size,
+            ExistingAnnotationStrategy.REPLICATE,
+            None
         )
-        return build_module_stubs(defs)
