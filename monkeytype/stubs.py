@@ -687,18 +687,36 @@ class ModuleStub(Stub):
             self.typed_dict_class_stubs = list(typed_dict_class_stubs)
 
     def render(self) -> str:
+        """Render the module stub as a string."""
         parts = []
+    
+        # Render imports
         if self.imports_stub.imports:
             parts.append(self.imports_stub.render())
-        for typed_dict_class_stub in sorted(
-            self.typed_dict_class_stubs, key=lambda s: s.name
-        ):
-            parts.append(typed_dict_class_stub.render())
-        for func_stub in sorted(self.function_stubs.values(), key=lambda s: s.name):
-            parts.append(func_stub.render())
-        for class_stub in sorted(self.class_stubs.values(), key=lambda s: s.name):
-            parts.append(class_stub.render())
-        return "\n\n\n".join(parts)
+    
+        # Add empty line after imports if there are other sections
+        if (self.imports_stub.imports and 
+            (self.typed_dict_class_stubs or self.class_stubs or self.function_stubs)):
+            parts.append("")
+    
+        # Render typed dict class stubs
+        if self.typed_dict_class_stubs:
+            parts.extend([stub.render() for stub in self.typed_dict_class_stubs])
+            if self.class_stubs or self.function_stubs:
+                parts.append("")
+    
+        # Render class stubs
+        if self.class_stubs:
+            parts.extend([stub.render() for stub in sorted(self.class_stubs.values(), 
+                                                          key=lambda x: x.name)])
+            if self.function_stubs:
+                parts.append("")
+    
+        # Render function stubs
+        if self.function_stubs:
+            parts.extend([stub.render() for _, stub in sorted(self.function_stubs.items())])
+    
+        return "\n".join(parts)
 
     def __repr__(self) -> str:
         return "ModuleStub(%s, %s, %s, %s)" % (
