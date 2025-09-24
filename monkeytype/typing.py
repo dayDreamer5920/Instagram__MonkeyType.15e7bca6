@@ -276,18 +276,18 @@ class GenericTypeRewriter(Generic[T], ABC):
     def rewrite_type_variable(self, type_variable): ...
 
     def _rewrite_container(self, cls, container):
-        if container.__module__ != "typing":
-            return self.rewrite_malformed_container(container)
-        args = getattr(container, "__args__", None)
-        if args is None:
-            return self.rewrite_malformed_container(container)
-        elif args == ((),):  # special case of empty tuple `Tuple[()]`
-            elems = self.make_builtin_tuple(())
+        """Rewrite a generic container type by recursively processing its type arguments."""
+        if hasattr(container, "__args__"):
+            rewritten_args = tuple(self.rewrite(arg) for arg in container.__args__)
+            if len(rewritten_args) == 1 and cls is not Tuple:
+                return self.make_container_type(cls, rewritten_args[0])
+            elif cls is Tuple:
+                return self.make_builtin_tuple(rewritten_args)
+            else:
+                container_type = self.rewrite_container_type(cls)
+                return container_type[rewritten_args]
         else:
-            elems = self.make_builtin_tuple(
-                self.rewrite(elem) for elem in container.__args__
-            )
-        return self.make_container_type(self.rewrite_container_type(cls), elems)
+            return self.rewrite_malformed_container(container)
 
     def rewrite_Dict(self, dct):
         return self._rewrite_container(Dict, dct)
@@ -332,22 +332,32 @@ class GenericTypeRewriter(Generic[T], ABC):
         return self._rewrite_container(Union, union)
 
     def rewrite(self, typ):
-        if is_any(typ):
-            typname = "Any"
-        elif is_union(typ):
-            typname = "Union"
-        elif is_typed_dict(typ):
-            typname = "TypedDict"
-        elif is_generic(typ):
-            typname = name_of_generic(typ)
-        else:
-            typname = getattr(typ, "__name__", None)
-        rewriter = getattr(self, "rewrite_" + typname, None) if typname else None
-        if rewriter:
-            return rewriter(typ)
-        if isinstance(typ, TypeVar):
-            return self.rewrite_type_variable(typ)
-        return self.generic_rewrite(typ)
+            """Rewrite the given type by recursively visiting its components."""
+            if typ is Any or typ is NoneType or isinstance(typ, type) and not is_generic(typ):
+                return typ
+            if is_union(typ):
+                return self.rewrite_Union(typ)
+            if is_typed_dict(typ):
+                return self.rewrite_TypedDict(typ)
+            if is_generic(typ):
+                origin = getattr(typ, "__origin__", None)
+                if origin is Dict:
+                    return self.rewrite_Dict(typ)
+                elif origin is List:
+                    return self.rewrite_List(typ)
+                elif origin is Set:
+                    return self.rewrite_Set(typ)
+                elif origin is Tuple:
+                    return self.rewrite_Tuple(typ)
+                elif origin is Generator:
+                    return self.rewrite_Generator(typ)
+                elif origin is Union:
+                    return self.rewrite_Union(typ)
+                else:
+                    return self.generic_rewrite(typ)
+            if isinstance(typ, TypeVar):
+                return self.rewrite_type_variable(typ)
+            return self.generic_rewrite(typ)
 
 
 class TypeRewriter(GenericTypeRewriter[type]):
@@ -460,13 +470,10 @@ class RewriteAnonymousTypedDictToDict(TypeRewriter):
     """TypedDict('Foo', {"k": v1, ...}) -> Dict[str, Union[v1, ...]]."""
 
     def rewrite_anonymous_TypedDict(self, typed_dict):
-        assert is_anonymous_typed_dict(typed_dict)
-        required_fields, optional_fields = field_annotations(typed_dict)
-        all_value_types = [*required_fields.values(), *optional_fields.values()]
-        if not all_value_types:
-            # Special-case this because we can't justify any type.
-            return Dict[Any, Any]
-        return Dict[str, Union[tuple(self.rewrite(typ) for typ in all_value_types)]]
+        required, optional = field_annotations(typed_dict)
+        all_value_types = list(chain(required.values(), optional.values()))
+        value_type = Union[tuple(all_value_types)] if all_value_types else Any
+        return Dict[str, value_type]
 
 
 class ChainedRewriter(TypeRewriter):
