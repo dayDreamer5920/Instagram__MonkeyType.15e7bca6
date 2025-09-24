@@ -369,12 +369,21 @@ class RenderAnnotation(GenericTypeRewriter[str]):
         return self._rewrite_container(Union, union)
 
     def rewrite(self, typ: type) -> str:
-        rendered = super().rewrite(typ)
-        if getattr(typ, "__module__", None) == "typing":
-            rendered = rendered.replace("typing.", "")
-        # Temporary hacky workaround for #76 to fix remaining NoneType hints by search-replace
-        rendered = rendered.replace("NoneType", "None")
-        return rendered
+        """Convert a type annotation into its string representation for stub files."""
+        if is_union(typ):
+            return self.rewrite_Union(typ)
+        elif is_generic(typ):
+            container_type = self.rewrite_container_type(typ)
+            args = getattr(typ, "__args__", None)
+            if args is None:
+                return container_type
+            if args == ((),) or args == ():  # special case of empty tuple Tuple[()]
+                elems = "()"
+            else:
+                elems = ", ".join(self.rewrite(e) for e in args)
+            return self.make_container_type(container_type, elems)
+        else:
+            return self.generic_rewrite(typ)
 
 
 def render_annotation(anno: Any) -> str:
