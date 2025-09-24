@@ -107,59 +107,51 @@ def display_sample_count(traces: List[CallTrace], stderr: IO[str]) -> None:
         print(f"Annotation for {name} based on {count} call trace(s).", file=stderr)
 
 
-def get_stub(
-    args: argparse.Namespace, stdout: IO[str], stderr: IO[str]
-) -> Optional[Stub]:
+def get_stub(args: argparse.Namespace, stdout: IO[str], stderr: IO[str]
+    ) -> Optional[Stub]:
+    """TODO: Implement this function"""
     module, qualname = args.module_path
-    thunks = args.config.trace_store().filter(module, qualname, args.limit)
-    traces = []
-    failed_to_decode_count = 0
-    for thunk in thunks:
-        try:
-            traces.append(thunk.to_trace())
-        except MonkeyTypeError as mte:
-            if args.verbose:
-                print(f"WARNING: Failed decoding trace: {mte}", file=stderr)
-            failed_to_decode_count += 1
-    if failed_to_decode_count and not args.verbose:
-        print(
-            f"{failed_to_decode_count} traces failed to decode; use -v for details",
-            file=stderr,
-        )
+    traces = args.config.trace_store().filter(
+        module=module,
+        qualname_prefix=qualname,
+        limit=args.limit,
+    )
     if not traces:
         return None
-    rewriter = args.config.type_rewriter()
-    if args.disable_type_rewriting:
-        rewriter = NoOpRewriter()
-    stubs = build_module_stubs_from_traces(
+    if args.sample_count:
+        display_sample_count(traces, stderr)
+    rewriter = NoOpRewriter() if args.disable_type_rewriting else args.config.type_rewriter()
+    return build_module_stubs_from_traces(
         traces,
-        args.config.max_typed_dict_size(),
         existing_annotation_strategy=args.existing_annotation_strategy,
         rewriter=rewriter,
     )
-    if args.sample_count:
-        display_sample_count(traces, stderr)
-    return stubs.get(module, None)
 
 
 class HandlerError(Exception):
     pass
 
 
-def get_newly_imported_items(
-    stub_module: Module, source_module: Module
-) -> List[ImportItem]:
-    context = CodemodContext()
-    gatherer = GatherImportsVisitor(context)
-    stub_module.visit(gatherer)
-    stub_imports = list(gatherer.symbol_mapping.values())
-
-    context = CodemodContext()
-    gatherer = GatherImportsVisitor(context)
-    source_module.visit(gatherer)
-    source_imports = list(gatherer.symbol_mapping.values())
-
-    return list(set(stub_imports).difference(set(source_imports)))
+def get_newly_imported_items(stub_module: Module, source_module: Module
+    ) ->List[ImportItem]:
+    """Collect all imports that exist in stub_module but not in source_module."""
+    stub_visitor = GatherImportsVisitor()
+    stub_module.visit(stub_visitor)
+    
+    source_visitor = GatherImportsVisitor()
+    source_module.visit(source_visitor)
+    
+    # Get all imports from both modules
+    stub_imports = stub_visitor.all_imports
+    source_imports = source_visitor.all_imports
+    
+    # Find imports that exist in stub but not in source
+    new_imports = []
+    for imp in stub_imports:
+        if imp not in source_imports:
+            new_imports.append(imp)
+    
+    return new_imports
 
 
 def apply_stub_using_libcst(
@@ -264,13 +256,12 @@ def print_stub_handler(
     print(output, file=file)
 
 
-def list_modules_handler(
-    args: argparse.Namespace, stdout: IO[str], stderr: IO[str]
-) -> None:
-    output, file = None, stdout
+def list_modules_handler(args: argparse.Namespace, stdout: IO[str], stderr:
+    IO[str]) ->None:
+    """List all modules that have traces stored in the trace store."""
     modules = args.config.trace_store().list_modules()
-    output = "\n".join(modules)
-    print(output, file=file)
+    for module in sorted(modules):
+        print(module, file=stdout)
 
 
 def run_handler(args: argparse.Namespace, stdout: IO[str], stderr: IO[str]) -> None:
