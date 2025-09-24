@@ -225,27 +225,33 @@ def apply_stub_handler(
     print(source_with_types, file=stdout)
 
 
-def get_diff(
-    args: argparse.Namespace, stdout: IO[str], stderr: IO[str]
-) -> Optional[str]:
-    args.existing_annotation_strategy = ExistingAnnotationStrategy.REPLICATE
-    stub = get_stub(args, stdout, stderr)
-    args.existing_annotation_strategy = ExistingAnnotationStrategy.IGNORE
-    stub_ignore_anno = get_stub(args, stdout, stderr)
-    if stub is None or stub_ignore_anno is None:
+def get_diff(args: argparse.Namespace, stdout: IO[str], stderr: IO[str]
+    ) -> Optional[str]:
+    """Generate a diff between stubs with and without considering existing annotations."""
+    # Get stub with existing annotations ignored
+    ignore_args = argparse.Namespace(**vars(args))
+    ignore_args.existing_annotation_strategy = ExistingAnnotationStrategy.IGNORE
+    stub_ignore = get_stub(ignore_args, stdout, stderr)
+    
+    # Get stub with existing annotations replicated
+    replicate_args = argparse.Namespace(**vars(args))
+    replicate_args.existing_annotation_strategy = ExistingAnnotationStrategy.REPLICATE
+    stub_replicate = get_stub(replicate_args, stdout, stderr)
+    
+    if stub_ignore is None or stub_replicate is None:
         return None
-    diff = []
-    seq1 = (s + "\n" for s in stub.render().split("\n\n\n"))
-    seq2 = (s + "\n" for s in stub_ignore_anno.render().split("\n\n\n"))
-    for stub1, stub2 in zip(seq1, seq2):
-        if stub1 != stub2:
-            stub_diff = "".join(
-                difflib.ndiff(
-                    stub1.splitlines(keepends=True), stub2.splitlines(keepends=True)
-                )
-            )
-            diff.append(stub_diff[:-1])
-    return "\n\n\n".join(diff)
+    
+    stub_ignore_str = stub_ignore.render()
+    stub_replicate_str = stub_replicate.render()
+    
+    diff_lines = difflib.unified_diff(
+        stub_replicate_str.splitlines(keepends=True),
+        stub_ignore_str.splitlines(keepends=True),
+        fromfile='with_existing_annotations',
+        tofile='without_existing_annotations'
+    )
+    
+    return ''.join(diff_lines)
 
 
 def print_stub_handler(
