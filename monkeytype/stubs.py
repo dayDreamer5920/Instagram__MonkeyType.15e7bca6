@@ -246,7 +246,16 @@ def shrink_traced_types(
 
 def get_typed_dict_class_name(parameter_name: str) -> str:
     """Return the name for a TypedDict class generated for parameter `parameter_name`."""
-    return f"{pascal_case(parameter_name)}TypedDict__RENAME_ME__"
+    # Convert to PascalCase and remove any invalid characters
+    clean_name = re.sub(r'[^a-zA-Z0-9_]', '', parameter_name)
+    if not clean_name:
+        clean_name = 'TypedDict'
+    elif clean_name[0].isdigit():
+        clean_name = 'T' + clean_name
+    
+    # Convert to PascalCase
+    pascal_case_name = pascal_case(clean_name)
+    return f"{pascal_case_name}TypedDict"
 
 
 class Stub(metaclass=ABCMeta):
@@ -321,24 +330,24 @@ class RenderAnnotation(GenericTypeRewriter[str]):
         )
 
     def generic_rewrite(self, typ: Any) -> str:
-        if hasattr(typ, "__supertype__"):
-            rendered = str(typ.__name__)
-        elif is_forward_ref(typ):
-            rendered = repr(typ.__forward_arg__)
-        elif isinstance(typ, NoneType) or typ is NoneType:
-            rendered = "None"
-        elif is_generic(typ):
-            rendered = repr(typ)
-        elif isinstance(typ, type):
-            if typ.__module__ in ("builtins",):
-                rendered = typ.__qualname__
-            else:
-                rendered = typ.__module__ + "." + typ.__qualname__
-        elif isinstance(typ, str):
-            rendered = typ
-        else:
-            rendered = repr(typ)
-        return rendered
+        """Convert a generic type into its string representation."""
+        if is_union(typ):
+            return self.rewrite_Union(typ)
+        base = typ.__origin__
+        if base is None:
+            return repr(typ)
+        args = getattr(typ, "__args__", None)
+        if args is None:
+            return self.rewrite_container_type(base)
+        if args == ((),):  # Empty tuple case
+            return "Tuple[()]"
+        rendered_args = []
+        for arg in args:
+            rendered = self.rewrite(arg)
+            rendered_args.append(rendered)
+        rendered_args_str = ", ".join(rendered_args)
+        container_name = qualname_of_generic(base)
+        return self.make_container_type(container_name, rendered_args_str)
 
     def rewrite_container_type(self, container_type: Any) -> str:
         return repr(container_type)
@@ -710,22 +719,12 @@ class ModuleStub(Stub):
 
 
 class FunctionDefinition:
-    _KIND_WITH_SELF = {
-        FunctionKind.CLASS,
-        FunctionKind.INSTANCE,
-        FunctionKind.PROPERTY,
-        FunctionKind.DJANGO_CACHED_PROPERTY,
-    }
+    _KIND_WITH_SELF = {FunctionKind.CLASS, FunctionKind.INSTANCE,
+        FunctionKind.PROPERTY, FunctionKind.DJANGO_CACHED_PROPERTY}
 
-    def __init__(
-        self,
-        module: str,
-        qualname: str,
-        kind: FunctionKind,
-        sig: inspect.Signature,
-        is_async: bool = False,
-        typed_dict_class_stubs: Optional[Iterable[ClassStub]] = None,
-    ) -> None:
+    def __init__(self, module: str, qualname: str, kind: FunctionKind, sig:
+        inspect.Signature, is_async: bool=False, typed_dict_class_stubs:
+        Optional[Iterable[ClassStub]]=None) ->None:
         self.module = module
         self.qualname = qualname
         self.kind = kind
@@ -734,85 +733,68 @@ class FunctionDefinition:
         self.typed_dict_class_stubs = typed_dict_class_stubs or []
 
     @classmethod
-    def from_callable(
-        cls, func: Callable[..., Any], kind: Optional[FunctionKind] = None
-    ) -> "FunctionDefinition":
-        kind = FunctionKind.from_callable(func)
-        sig = inspect.Signature.from_callable(func)
+    def from_callable(cls, func: Callable[..., Any], kind: Optional[
+        FunctionKind]=None) ->'FunctionDefinition':
+        if kind is None:
+            kind = FunctionKind.from_callable(func)
+        module = func.__module__
+        qualname = func.__qualname__
+        sig = inspect.signature(func)
         is_async = asyncio.iscoroutinefunction(func)
-        return FunctionDefinition(
-            func.__module__, func.__qualname__, kind, sig, is_async
-        )
+        return cls(module, qualname, kind, sig, is_async)
 
     @classmethod
-    def from_callable_and_traced_types(
-        cls,
-        func: Callable[..., Any],
-        arg_types: Dict[str, type],
-        return_type: Optional[type],
-        yield_type: Optional[type],
-        existing_annotation_strategy: ExistingAnnotationStrategy = ExistingAnnotationStrategy.REPLICATE,
-    ) -> "FunctionDefinition":
-        typed_dict_class_stubs: List[ClassStub] = []
-        new_arg_types = {}
-        for name, typ in arg_types.items():
-            rewritten_type, stubs = ReplaceTypedDictsWithStubs.rewrite_and_get_stubs(
-                typ, class_name_hint=name
-            )
-            new_arg_types[name] = rewritten_type
-            typed_dict_class_stubs.extend(stubs)
-
-        if return_type:
-            # Replace the dot in a qualified name.
-            class_name_hint = func.__qualname__.replace(".", "_")
-            return_type, stubs = ReplaceTypedDictsWithStubs.rewrite_and_get_stubs(
-                return_type, class_name_hint
-            )
-            typed_dict_class_stubs.extend(stubs)
-
-        if yield_type:
-            # Replace the dot in a qualified name.
-            class_name_hint = func.__qualname__.replace(".", "_") + "Yield"
-            yield_type, stubs = ReplaceTypedDictsWithStubs.rewrite_and_get_stubs(
-                yield_type, class_name_hint
-            )
-            typed_dict_class_stubs.extend(stubs)
-
-        function = FunctionDefinition.from_callable(func)
-        signature = function.signature
-        signature = update_signature_args(
-            signature, new_arg_types, function.has_self, existing_annotation_strategy
+    def from_callable_and_traced_types(cls, func: Callable[..., Any],
+        arg_types: Dict[str, type], return_type: Optional[type], yield_type:
+        Optional[type], existing_annotation_strategy:
+        ExistingAnnotationStrategy=ExistingAnnotationStrategy.REPLICATE
+        ) ->'FunctionDefinition':
+        definition = cls.from_callable(func)
+        has_self = definition.has_self
+        sig = update_signature_args(
+            definition.signature,
+            arg_types,
+            has_self,
+            existing_annotation_strategy
         )
-        signature = update_signature_return(
-            signature, return_type, yield_type, existing_annotation_strategy
+        sig = update_signature_return(
+            sig,
+            return_type,
+            yield_type,
+            existing_annotation_strategy
         )
-        return FunctionDefinition(
-            function.module,
-            function.qualname,
-            function.kind,
-            signature,
-            function.is_async,
-            typed_dict_class_stubs,
+        rewritten_type, typed_dict_stubs = ReplaceTypedDictsWithStubs.rewrite_and_get_stubs(
+            sig.return_annotation,
+            "return"
+        )
+        sig = sig.replace(return_annotation=rewritten_type)
+        return cls(
+            definition.module,
+            definition.qualname,
+            definition.kind,
+            sig,
+            definition.is_async,
+            typed_dict_stubs
         )
 
     @property
-    def has_self(self) -> bool:
+    def has_self(self) ->bool:
         return self.kind in self._KIND_WITH_SELF
 
-    def __eq__(self, other: Any) -> bool:
-        if isinstance(other, self.__class__):
-            return self.__dict__ == other.__dict__
-        return NotImplemented
+    def __eq__(self, other: Any) ->bool:
+        if not isinstance(other, FunctionDefinition):
+            return NotImplemented
+        return (self.module == other.module and
+                self.qualname == other.qualname and
+                self.kind == other.kind and
+                self.signature == other.signature and
+                self.is_async == other.is_async and
+                set(self.typed_dict_class_stubs) == set(other.typed_dict_class_stubs))
 
-    def __repr__(self) -> str:
-        return "FunctionDefinition('%s', '%s', %s, %s, %s, %s)" % (
-            self.module,
-            self.qualname,
-            self.kind,
-            self.signature,
-            self.is_async,
-            self.typed_dict_class_stubs,
-        )
+    def __repr__(self) ->str:
+        return (f"FunctionDefinition(module={self.module!r}, qualname={self.qualname!r}, "
+                f"kind={self.kind!r}, signature={self.signature!r}, "
+                f"is_async={self.is_async!r}, typed_dict_class_stubs={self.typed_dict_class_stubs!r})")
 
 
 def get_updated_definition(
