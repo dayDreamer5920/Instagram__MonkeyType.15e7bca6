@@ -251,103 +251,141 @@ T = TypeVar("T")
 
 
 class GenericTypeRewriter(Generic[T], ABC):
-    @abstractmethod
-    def make_builtin_tuple(self, elements): ...
 
     @abstractmethod
-    def make_container_type(self, container_type, element): ...
+    def make_builtin_tuple(self, elements):
+        """Create a tuple from the given elements."""
+        pass
 
     @abstractmethod
-    def make_anonymous_typed_dict(self, required_fields, optional_fields): ...
+    def make_container_type(self, container_type, element):
+        """Create a container type with the given element type."""
+        pass
 
     @abstractmethod
-    def make_builtin_typed_dict(self, name, annotations, total): ...
+    def make_anonymous_typed_dict(self, required_fields, optional_fields):
+        """Create an anonymous TypedDict with the given fields."""
+        pass
 
     @abstractmethod
-    def generic_rewrite(self, typ): ...
+    def make_builtin_typed_dict(self, name, annotations, total):
+        """Create a builtin TypedDict with the given name and annotations."""
+        pass
 
     @abstractmethod
-    def rewrite_container_type(self, container_type): ...
+    def generic_rewrite(self, typ):
+        """Rewrite a generic type."""
+        pass
 
     @abstractmethod
-    def rewrite_malformed_container(self, container): ...
+    def rewrite_container_type(self, container_type):
+        """Rewrite a container type."""
+        pass
 
     @abstractmethod
-    def rewrite_type_variable(self, type_variable): ...
+    def rewrite_malformed_container(self, container):
+        """Rewrite a malformed container."""
+        pass
+
+    @abstractmethod
+    def rewrite_type_variable(self, type_variable):
+        """Rewrite a type variable."""
+        pass
 
     def _rewrite_container(self, cls, container):
-        if container.__module__ != "typing":
+        """Rewrite a container by recursively rewriting its elements."""
+        args = getattr(container, "__args__", ())
+        if not args:
             return self.rewrite_malformed_container(container)
-        args = getattr(container, "__args__", None)
-        if args is None:
-            return self.rewrite_malformed_container(container)
-        elif args == ((),):  # special case of empty tuple `Tuple[()]`
-            elems = self.make_builtin_tuple(())
-        else:
-            elems = self.make_builtin_tuple(
-                self.rewrite(elem) for elem in container.__args__
-            )
-        return self.make_container_type(self.rewrite_container_type(cls), elems)
+        rewritten_args = tuple(self.rewrite(arg) for arg in args)
+        if all(types_equal(a, b) for a, b in zip(args, rewritten_args)):
+            return self.rewrite_container_type(container)
+        return self.make_container_type(cls, rewritten_args[0] if len(rewritten_args) == 1 else rewritten_args)
 
     def rewrite_Dict(self, dct):
+        """Rewrite a Dict type."""
         return self._rewrite_container(Dict, dct)
 
     def rewrite_List(self, lst):
+        """Rewrite a List type."""
         return self._rewrite_container(List, lst)
 
     def rewrite_Set(self, st):
+        """Rewrite a Set type."""
         return self._rewrite_container(Set, st)
 
     def rewrite_Tuple(self, tup):
-        return self._rewrite_container(Tuple, tup)
+        """Rewrite a Tuple type."""
+        args = getattr(tup, "__args__", ())
+        if not args:
+            return self.rewrite_malformed_container(tup)
+        rewritten_args = tuple(self.rewrite(arg) for arg in args)
+        if all(types_equal(a, b) for a, b in zip(args, rewritten_args)):
+            return self.rewrite_container_type(tup)
+        if len(rewritten_args) == 2 and rewritten_args[1] is Ellipsis:
+            return self.make_container_type(Tuple, rewritten_args[0])
+        return self.make_builtin_tuple(rewritten_args)
 
     def rewrite_Generator(self, generator):
-        return self._rewrite_container(Generator, generator)
+        """Rewrite a Generator type."""
+        args = getattr(generator, "__args__", ())
+        if len(args) != 3:
+            return self.rewrite_malformed_container(generator)
+        rewritten_args = tuple(self.rewrite(arg) for arg in args)
+        if all(types_equal(a, b) for a, b in zip(args, rewritten_args)):
+            return self.rewrite_container_type(generator)
+        return make_generator(*rewritten_args)
 
     def rewrite_anonymous_TypedDict(self, typed_dict):
-        assert is_anonymous_typed_dict(typed_dict)
-        required_fields, optional_fields = field_annotations(typed_dict)
-        return self.make_anonymous_typed_dict(
-            required_fields={
-                name: self.rewrite(typ) for name, typ in required_fields.items()
-            },
-            optional_fields={
-                name: self.rewrite(typ) for name, typ in optional_fields.items()
-            },
-        )
+        """Rewrite an anonymous TypedDict type."""
+        required, optional = field_annotations(typed_dict)
+        rewritten_required = {k: self.rewrite(v) for k, v in required.items()}
+        rewritten_optional = {k: self.rewrite(v) for k, v in optional.items()}
+        if (all(types_equal(v, rewritten_required[k]) for k, v in required.items()) and
+            all(types_equal(v, rewritten_optional[k]) for k, v in optional.items())):
+            return self.rewrite_container_type(typed_dict)
+        return self.make_anonymous_typed_dict(rewritten_required, rewritten_optional)
 
     def rewrite_TypedDict(self, typed_dict):
-        if is_anonymous_typed_dict(typed_dict):
-            return self.rewrite_anonymous_TypedDict(typed_dict)
+        """Rewrite a TypedDict type."""
+        annotations = typed_dict.__annotations__
+        rewritten_annotations = {k: self.rewrite(v) for k, v in annotations.items()}
+        if all(types_equal(v, rewritten_annotations[k]) for k, v in annotations.items()):
+            return self.rewrite_container_type(typed_dict)
         return self.make_builtin_typed_dict(
             typed_dict.__name__,
-            {
-                name: self.rewrite(typ)
-                for name, typ in typed_dict.__annotations__.items()
-            },
-            total=typed_dict.__total__,
+            rewritten_annotations,
+            getattr(typed_dict, "__total__", True)
         )
 
     def rewrite_Union(self, union):
-        return self._rewrite_container(Union, union)
+        """Rewrite a Union type."""
+        args = getattr(union, "__args__", ())
+        rewritten_args = tuple(self.rewrite(arg) for arg in args)
+        if all(types_equal(a, b) for a, b in zip(args, rewritten_args)):
+            return self.rewrite_container_type(union)
+        return Union[rewritten_args]
 
     def rewrite(self, typ):
-        if is_any(typ):
-            typname = "Any"
-        elif is_union(typ):
-            typname = "Union"
+        """Rewrite a type by dispatching to the appropriate rewrite method."""
+        if is_union(typ):
+            return self.rewrite_Union(typ)
+        elif is_generic_of(typ, Dict):
+            return self.rewrite_Dict(typ)
+        elif is_generic_of(typ, List):
+            return self.rewrite_List(typ)
+        elif is_generic_of(typ, Set):
+            return self.rewrite_Set(typ)
+        elif is_generic_of(typ, Tuple):
+            return self.rewrite_Tuple(typ)
+        elif is_generic_of(typ, Generator):
+            return self.rewrite_Generator(typ)
+        elif is_anonymous_typed_dict(typ):
+            return self.rewrite_anonymous_TypedDict(typ)
         elif is_typed_dict(typ):
-            typname = "TypedDict"
-        elif is_generic(typ):
-            typname = name_of_generic(typ)
+            return self.rewrite_TypedDict(typ)
         else:
-            typname = getattr(typ, "__name__", None)
-        rewriter = getattr(self, "rewrite_" + typname, None) if typname else None
-        if rewriter:
-            return rewriter(typ)
-        if isinstance(typ, TypeVar):
-            return self.rewrite_type_variable(typ)
-        return self.generic_rewrite(typ)
+            return self.generic_rewrite(typ)
 
 
 class TypeRewriter(GenericTypeRewriter[type]):
