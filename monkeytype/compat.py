@@ -47,7 +47,12 @@ except ImportError:
 
 
 def is_generic_of(typ: Any, gen: Any) -> bool:
-    return is_generic(typ) and typ.__origin__ is gen.__origin__
+    """TODO: Implement this function"""
+    if not is_generic(typ):
+        return False
+    if gen is Union:
+        return is_union(typ)
+    return getattr(typ, "__origin__", None) is gen
 
 
 def qualname_of_generic(typ: Any) -> str:
