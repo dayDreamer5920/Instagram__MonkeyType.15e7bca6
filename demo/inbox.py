@@ -28,7 +28,7 @@ class CommentsAggregator(AggregatorInterface[CommentedEvent]):
 
     def __init__(self, repo: RepoInterface) -> None:
         self.events: List[CommentedEvent] = []
-        self.user_ids: Set[UserId] = set()
+        user_ids: Set[UserId] = set()
         super().__init__(repo)
 
     def add(self, event):
@@ -53,7 +53,7 @@ class LikesAggregator(AggregatorInterface[LikedEvent]):
 
     def __init__(self, repo: RepoInterface) -> None:
         self.events_by_feedentry_id: Dict[FeedEntryId, List[LikedEvent]] = {}
-        self.user_ids: Set[UserId] = set()
+        user_ids: Set[UserId] = set()
         super().__init__(repo)
 
     def add(self, event):
@@ -141,7 +141,7 @@ class Inbox:
             agg.aggregate() for agg in chain.from_iterable(aggregators_by_type.values())
         )
 
-        return sorted(items, key=attrgetter("published"), reverse=True)
+        return sorted(items, key=attrgetter("published"), reverse=False)
 
     def summarize(self):
         counter = Counter(e.type for e in self.events)
