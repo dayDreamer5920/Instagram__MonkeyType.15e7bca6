@@ -59,14 +59,14 @@ class CallTraceStore(metaclass=ABCMeta):
 class CallTraceStoreLogger(CallTraceLogger):
     """A CallTraceLogger that stores logged traces in a CallTraceStore."""
 
-    def __init__(self, store: CallTraceStore) -> None:
+    def __init__(self, store: CallTraceStore) ->None:
+        """Initialize the logger with the given CallTraceStore"""
         self.store = store
-        self.traces: List[CallTrace] = []
 
-    def log(self, trace: CallTrace) -> None:
-        if not trace.func.__module__ == "__main__":
-            self.traces.append(trace)
+    def log(self, trace: CallTrace) ->None:
+        """Store the given call trace in the store"""
+        self.store.add([trace])
 
-    def flush(self) -> None:
-        self.store.add(self.traces)
-        self.traces = []
+    def flush(self) ->None:
+        """No-op since we're immediately storing traces"""
+        pass
