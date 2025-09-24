@@ -58,7 +58,6 @@ class LikesAggregator(AggregatorInterface[LikedEvent]):
 
     def add(self, event):
         self.events_by_feedentry_id.setdefault(event.feedentry_id, []).append(event)
-        self.user_ids.add(event.liker_id)
 
     def aggregate(self):
         feedentries_by_id = self.repo.get_feed_entries_by_ids(
