@@ -304,77 +304,88 @@ def _get_optional_elem(anno: Any) -> Any:
 class RenderAnnotation(GenericTypeRewriter[str]):
     """Render annotation recursively."""
 
-    def make_anonymous_typed_dict(
-        self, required_fields: Dict[str, str], optional_fields: Dict[str, str]
-    ) -> str:
-        raise Exception(
-            "Should not receive an anonymous TypedDict in RenderAnnotation,"
-            f" but was called with required_fields={required_fields}, optional_fields={optional_fields}."
-        )
+    def make_anonymous_typed_dict(self, required_fields: Dict[str, str],
+        optional_fields: Dict[str, str]) -> str:
+        """Render an anonymous TypedDict with required and optional fields."""
+        parts = []
+        if required_fields:
+            parts.extend(f"'{k}': {v}" for k, v in sorted(required_fields.items()))
+        if optional_fields:
+            parts.extend(
+                f"'{k}': {v}" for k, v in sorted(optional_fields.items())
+            )
+        return "{" + ", ".join(parts) + "}"
 
-    def make_builtin_typed_dict(
-        self, name: str, annotations: Dict[str, str], total: bool
-    ) -> str:
-        raise Exception(
-            "Should not receive a TypedDict type in RenderAnnotation,"
-            f" but was called with name={name}, annotations={annotations}, total={total}."
-        )
+    def make_builtin_typed_dict(self, name: str, annotations: Dict[str, str],
+        total: bool) -> str:
+        """Render a built-in TypedDict with given name and field annotations."""
+        return name
 
     def generic_rewrite(self, typ: Any) -> str:
-        if hasattr(typ, "__supertype__"):
-            rendered = str(typ.__name__)
-        elif is_forward_ref(typ):
-            rendered = repr(typ.__forward_arg__)
-        elif isinstance(typ, NoneType) or typ is NoneType:
-            rendered = "None"
-        elif is_generic(typ):
-            rendered = repr(typ)
-        elif isinstance(typ, type):
-            if typ.__module__ in ("builtins",):
-                rendered = typ.__qualname__
-            else:
-                rendered = typ.__module__ + "." + typ.__qualname__
-        elif isinstance(typ, str):
-            rendered = typ
-        else:
-            rendered = repr(typ)
-        return rendered
+        """Render a generic type annotation."""
+        if typ is None:
+            return "None"
+        if hasattr(typ, "__qualname__"):
+            return typ.__qualname__
+        if hasattr(typ, "__name__"):
+            return typ.__name__
+        return str(typ)
 
     def rewrite_container_type(self, container_type: Any) -> str:
-        return repr(container_type)
+        """Render a container type annotation."""
+        if hasattr(container_type, "__origin__"):
+            return container_type.__origin__.__qualname__
+        return container_type.__qualname__
 
     def rewrite_malformed_container(self, container: Any) -> str:
-        return repr(container)
+        """Render a malformed container type annotation."""
+        return str(container)
 
     def rewrite_type_variable(self, type_variable: Any) -> str:
-        rendered = str(type_variable)
-        tilde_prefix = "~"
-        return (
-            rendered[len(tilde_prefix) :]
-            if rendered.startswith(tilde_prefix)
-            else rendered
-        )
+        """Render a type variable annotation."""
+        return type_variable.__name__
 
     def make_builtin_tuple(self, elements: Iterable[str]) -> str:
-        elems = list(elements)
-        return ", ".join(elems) if elems else "()"
+        """Render a built-in tuple type annotation."""
+        return f"Tuple[{', '.join(elements)}]"
 
     def make_container_type(self, container_type: str, elements: str) -> str:
+        """Render a generic container type annotation."""
         return f"{container_type}[{elements}]"
 
     def rewrite_Union(self, union: type) -> str:
+        """Render a Union type annotation."""
+        args = getattr(union, "__args__", ())
+        if not args:
+            return "Any"
+        if len(args) == 1:
+            return self.rewrite(args[0])
         if _is_optional(union):
             elem_type = _get_optional_elem(union)
-            return "Optional[" + self.rewrite(elem_type) + "]"
-        return self._rewrite_container(Union, union)
+            return f"Optional[{self.rewrite(elem_type)}]"
+        return f"Union[{', '.join(self.rewrite(arg) for arg in args)}]"
 
     def rewrite(self, typ: type) -> str:
-        rendered = super().rewrite(typ)
-        if getattr(typ, "__module__", None) == "typing":
-            rendered = rendered.replace("typing.", "")
-        # Temporary hacky workaround for #76 to fix remaining NoneType hints by search-replace
-        rendered = rendered.replace("NoneType", "None")
-        return rendered
+        """Render the given type annotation recursively."""
+        if typ is inspect.Parameter.empty or typ is inspect.Signature.empty:
+            return ""
+        if typ is None or typ is NoneType:
+            return "None"
+        if is_any(typ):
+            return "Any"
+        if is_forward_ref(typ):
+            return str(typ)
+        if is_union(typ):
+            return self.rewrite_Union(typ)
+        if is_generic(typ):
+            return super().rewrite(typ)
+        if hasattr(typ, "__origin__") and hasattr(typ.__origin__, "__qualname__"):
+            return super().rewrite(typ)
+        if hasattr(typ, "__qualname__"):
+            return typ.__qualname__
+        if hasattr(typ, "__name__"):
+            return typ.__name__
+        return str(typ)
 
 
 def render_annotation(anno: Any) -> str:
