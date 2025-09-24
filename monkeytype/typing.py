@@ -209,36 +209,49 @@ def get_dict_type(dct, max_typed_dict_size):
 
 def get_type(obj, max_typed_dict_size):
     """Return the static type that would be used in a type hint"""
-    if isinstance(obj, type):
-        return Type[obj]
-    elif isinstance(obj, _BUILTIN_CALLABLE_TYPES):
-        return Callable
-    elif isinstance(obj, types.GeneratorType):
-        return Iterator[Any]
+    if obj is None:
+        return NoneType
+    if obj is NotImplemented:
+        return NotImplementedType
     typ = type(obj)
-    if typ is list:
-        elem_type = shrink_types(
-            (get_type(e, max_typed_dict_size) for e in obj), max_typed_dict_size
-        )
-        return List[elem_type]
-    elif typ is set:
-        elem_type = shrink_types(
-            (get_type(e, max_typed_dict_size) for e in obj), max_typed_dict_size
-        )
-        return Set[elem_type]
-    elif typ is dict:
+    if typ is int:
+        return int
+    if typ is float:
+        return float
+    if typ is str:
+        return str
+    if typ is bool:
+        return bool
+    if typ is bytes:
+        return bytes
+    if typ is bytearray:
+        return bytearray
+    if typ is dict:
         return get_dict_type(obj, max_typed_dict_size)
-    elif typ is defaultdict:
-        key_type = shrink_types(
-            (get_type(k, max_typed_dict_size) for k in obj.keys()), max_typed_dict_size
-        )
-        val_type = shrink_types(
-            (get_type(v, max_typed_dict_size) for v in obj.values()),
-            max_typed_dict_size,
-        )
-        return DefaultDict[key_type, val_type]
-    elif typ is tuple:
-        return Tuple[tuple(get_type(e, max_typed_dict_size) for e in obj)]
+    if typ is list:
+        if not obj:
+            return List[Any]
+        return List[shrink_types([get_type(x, max_typed_dict_size) for x in obj], max_typed_dict_size)]
+    if typ is set:
+        if not obj:
+            return Set[Any]
+        return Set[shrink_types([get_type(x, max_typed_dict_size) for x in obj], max_typed_dict_size)]
+    if typ is tuple:
+        if not obj:
+            return Tuple[()]
+        return Tuple[tuple(get_type(x, max_typed_dict_size) for x in obj)]
+    if isinstance(obj, _BUILTIN_CALLABLE_TYPES):
+        return Callable[..., Any]
+    if isinstance(obj, types.GeneratorType):
+        return make_generator(Any, NoneType, NoneType)
+    if isinstance(obj, types.MethodType):
+        return Callable[..., Any]
+    if hasattr(obj, '__iter__'):
+        if hasattr(obj, '__next__'):
+            return Iterator[Any]
+        return Iterable[Any]
+    if hasattr(obj, '__class__') and obj.__class__.__module__ != 'builtins':
+        return typ
     return typ
 
 
