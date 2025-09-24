@@ -264,13 +264,12 @@ def print_stub_handler(
     print(output, file=file)
 
 
-def list_modules_handler(
-    args: argparse.Namespace, stdout: IO[str], stderr: IO[str]
-) -> None:
-    output, file = None, stdout
+def list_modules_handler(args: argparse.Namespace, stdout: IO[str], stderr:
+    IO[str]) ->None:
+    """List all modules that have traces stored in the trace store."""
     modules = args.config.trace_store().list_modules()
-    output = "\n".join(modules)
-    print(output, file=file)
+    for module in sorted(modules):
+        print(module, file=stdout)
 
 
 def run_handler(args: argparse.Namespace, stdout: IO[str], stderr: IO[str]) -> None:
