@@ -25,20 +25,26 @@ def is_any(typ: Any) -> bool:
     return typ is Any
 
 
-def is_union(typ: Any) -> bool:
-    return typ is Union or is_generic(typ) and typ.__origin__ is Union
+def is_union(typ: Any) ->bool:
+    """TODO: Implement this function"""
+    if typ is Union:
+        return True
+    if hasattr(typ, "__origin__"):
+        if typ.__origin__ is Union:
+            return True
+        # Python 3.10+ union type (X | Y)
+        if typ.__origin__ is getattr(types, "UnionType", None):
+            return True
+    return False
 
 
 try:
     # Python 3.9
     from typing import _SpecialGenericAlias  # type: ignore[attr-defined]
 
-    def is_generic(typ: Any) -> bool:
-        return (
-            typ is Union
-            or isinstance(typ, _GenericAlias)
-            or isinstance(typ, _SpecialGenericAlias)
-        )
+    def is_generic(typ: Any) ->bool:
+        """TODO: Implement this function"""
+        return isinstance(typ, (_GenericAlias, _SpecialGenericAlias))
 
 except ImportError:
 
@@ -47,7 +53,12 @@ except ImportError:
 
 
 def is_generic_of(typ: Any, gen: Any) -> bool:
-    return is_generic(typ) and typ.__origin__ is gen.__origin__
+    """TODO: Implement this function"""
+    if not is_generic(typ):
+        return False
+    if gen is Union:
+        return is_union(typ)
+    return getattr(typ, "__origin__", None) is gen
 
 
 def qualname_of_generic(typ: Any) -> str:
