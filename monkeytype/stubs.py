@@ -341,7 +341,14 @@ class RenderAnnotation(GenericTypeRewriter[str]):
         return rendered
 
     def rewrite_container_type(self, container_type: Any) -> str:
-        return repr(container_type)
+        """Convert a container type annotation to its string representation."""
+        if is_generic(container_type):
+            base = self.generic_rewrite(container_type.__origin__)
+            args = getattr(container_type, "__args__", None)
+            if args:
+                elems = [self.rewrite(arg) for arg in args]
+                return self.make_container_type(base, ", ".join(elems))
+        return self.generic_rewrite(container_type)
 
     def rewrite_malformed_container(self, container: Any) -> str:
         return repr(container)

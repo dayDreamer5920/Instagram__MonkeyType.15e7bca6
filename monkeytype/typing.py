@@ -276,18 +276,18 @@ class GenericTypeRewriter(Generic[T], ABC):
     def rewrite_type_variable(self, type_variable): ...
 
     def _rewrite_container(self, cls, container):
-        if container.__module__ != "typing":
-            return self.rewrite_malformed_container(container)
-        args = getattr(container, "__args__", None)
-        if args is None:
-            return self.rewrite_malformed_container(container)
-        elif args == ((),):  # special case of empty tuple `Tuple[()]`
-            elems = self.make_builtin_tuple(())
+        """Rewrite a generic container type by recursively processing its type arguments."""
+        if hasattr(container, "__args__"):
+            rewritten_args = tuple(self.rewrite(arg) for arg in container.__args__)
+            if len(rewritten_args) == 1 and cls is not Tuple:
+                return self.make_container_type(cls, rewritten_args[0])
+            elif cls is Tuple:
+                return self.make_builtin_tuple(rewritten_args)
+            else:
+                container_type = self.rewrite_container_type(cls)
+                return container_type[rewritten_args]
         else:
-            elems = self.make_builtin_tuple(
-                self.rewrite(elem) for elem in container.__args__
-            )
-        return self.make_container_type(self.rewrite_container_type(cls), elems)
+            return self.rewrite_malformed_container(container)
 
     def rewrite_Dict(self, dct):
         return self._rewrite_container(Dict, dct)
