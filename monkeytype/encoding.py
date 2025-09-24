@@ -105,25 +105,40 @@ def type_from_dict(d: TypeDict) -> type:
         NameLookupError if we can't reify the specified type
         InvalidTypeError if the named type isn't actually a type
     """
-    module, qualname = d["module"], d["qualname"]
     if d.get("is_typed_dict", False):
         return typed_dict_from_dict(d)
-    if module == "builtins" and qualname in _HIDDEN_BUILTIN_TYPES:
-        typ = _HIDDEN_BUILTIN_TYPES[qualname]
-    else:
-        typ = get_name_in_module(module, qualname)
-    if not (isinstance(typ, type) or is_any(typ) or is_generic(typ)):
-        raise InvalidTypeError(
-            f"Attribute specified by '{qualname}' in module '{module}' "
-            f"is of type {type(typ)}, not type."
-        )
-    elem_type_dicts = d.get("elem_types")
-    if elem_type_dicts is not None and is_generic(typ):
-        elem_types = tuple(type_from_dict(e) for e in elem_type_dicts)
-        # mypy complains that a value of type `type` isn't indexable. That's
-        # true, but we know typ is a subtype that is indexable. Even checking
-        # with hasattr(typ, '__getitem__') doesn't help
-        typ = typ[elem_types]  # type: ignore[index]
+    
+    module = d["module"]
+    qualname = d["qualname"]
+    
+    # Handle special cases
+    if qualname == "Any":
+        from typing import Any
+        return Any
+    elif qualname == "Union":
+        from typing import Union
+        elem_types = [type_from_dict(t) for t in d["elem_types"]]
+        return Union[tuple(elem_types)]  # type: ignore
+    
+    # Check for hidden builtin types
+    if qualname in _HIDDEN_BUILTIN_TYPES:
+        return _HIDDEN_BUILTIN_TYPES[qualname]
+    
+    # Get the type from its module
+    typ = get_name_in_module(module, qualname)
+    if not isinstance(typ, type):
+        raise InvalidTypeError(f"{module}.{qualname} is not a type")
+    
+    # Handle generic types
+    if "elem_types" in d:
+        elem_types = [type_from_dict(t) for t in d["elem_types"]]
+        if qualname == "Tuple":
+            return Tuple[tuple(elem_types)]  # type: ignore
+        elif qualname == "List":
+            return List[elem_types[0]]  # type: ignore
+        elif qualname == "Dict":
+            return Dict[elem_types[0], elem_types[1]]  # type: ignore
+    
     return typ
 
 
