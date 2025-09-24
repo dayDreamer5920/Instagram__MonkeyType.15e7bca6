@@ -146,20 +146,26 @@ class HandlerError(Exception):
     pass
 
 
-def get_newly_imported_items(
-    stub_module: Module, source_module: Module
-) -> List[ImportItem]:
-    context = CodemodContext()
-    gatherer = GatherImportsVisitor(context)
-    stub_module.visit(gatherer)
-    stub_imports = list(gatherer.symbol_mapping.values())
-
-    context = CodemodContext()
-    gatherer = GatherImportsVisitor(context)
-    source_module.visit(gatherer)
-    source_imports = list(gatherer.symbol_mapping.values())
-
-    return list(set(stub_imports).difference(set(source_imports)))
+def get_newly_imported_items(stub_module: Module, source_module: Module
+    ) ->List[ImportItem]:
+    """Collect all imports that exist in stub_module but not in source_module."""
+    stub_visitor = GatherImportsVisitor()
+    stub_module.visit(stub_visitor)
+    
+    source_visitor = GatherImportsVisitor()
+    source_module.visit(source_visitor)
+    
+    # Get all imports from both modules
+    stub_imports = stub_visitor.all_imports
+    source_imports = source_visitor.all_imports
+    
+    # Find imports that exist in stub but not in source
+    new_imports = []
+    for imp in stub_imports:
+        if imp not in source_imports:
+            new_imports.append(imp)
+    
+    return new_imports
 
 
 def apply_stub_using_libcst(
