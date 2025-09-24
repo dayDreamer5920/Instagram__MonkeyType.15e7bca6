@@ -52,43 +52,43 @@ class LikesAggregator(AggregatorInterface[LikedEvent]):
     type = EventType.LIKED
 
     def __init__(self, repo: RepoInterface) -> None:
-        self.events_by_feedentry_id: Dict[FeedEntryId, List[LikedEvent]] = {}
+        self.events_by_feedentry: Dict[FeedEntryId, List[LikedEvent]] = {}
         self.user_ids: Set[UserId] = set()
         super().__init__(repo)
 
     def add(self, event):
-        self.events_by_feedentry_id.setdefault(event.feedentry_id, []).append(event)
+        self.events_by_feedentry.setdefault(event.feedentry_id, []).append(event)
         self.user_ids.add(event.liker_id)
 
     def aggregate(self):
-        feedentries_by_id = self.repo.get_feed_entries_by_ids(
-            self.events_by_feedentry_id.keys()
-        )
         users_by_id = self.repo.get_users_by_ids(self.user_ids)
-
-        return [
-            AggregatedItem(
-                type=self.type,
-                text=self._describe(events, feedentries_by_id[fid], users_by_id),
-                published=max(e.published for e in events),
+        feedentries = self.repo.get_feedentries_by_ids(
+            list(self.events_by_feedentry.keys())
+        )
+        
+        aggregated_items = []
+        for feedentry_id, events in self.events_by_feedentry.items():
+            text = self._describe(events, feedentries[feedentry_id], users_by_id)
+            aggregated_items.append(
+                AggregatedItem(
+                    type=self.type,
+                    text=text,
+                    published=max(e.published for e in events),
+                )
             )
-            for fid, events in self.events_by_feedentry_id.items()
-        ]
+        return aggregated_items
 
     def _describe(self, events, feedentry, users_by_id: Dict[UserId, User]):
-        users = [users_by_id[e.liker_id].name for e in events]
-        post_name = f'"{feedentry.caption}"'
-        if len(users) == 1:
-            return f"{users[0]} liked your post {post_name}."
-
-        elif len(users) == 2:
-            return f"{users[0]} and {users[1]} liked your post {post_name}."
-
+        likers = [users_by_id[e.liker_id] for e in events]
+        if len(likers) == 1:
+            return f"{likers[0].name} liked your post."
+        elif len(likers) == 2:
+            names = " and ".join(u.name for u in likers)
+            return f"{names} liked your post."
         else:
-            return (
-                f"{users[0]}, {users[1]} and {len(users) - 2} others "
-                f"liked your post {post_name}."
-            )
+            first_two = ", ".join(u.name for u in likers[:2])
+            others = len(likers) - 2
+            return f"{first_two} and {others} others liked your post."
 
 
 class FollowersAggregator(AggregatorInterface[FollowedEvent]):
