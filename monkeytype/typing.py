@@ -332,22 +332,32 @@ class GenericTypeRewriter(Generic[T], ABC):
         return self._rewrite_container(Union, union)
 
     def rewrite(self, typ):
-        if is_any(typ):
-            typname = "Any"
-        elif is_union(typ):
-            typname = "Union"
-        elif is_typed_dict(typ):
-            typname = "TypedDict"
-        elif is_generic(typ):
-            typname = name_of_generic(typ)
-        else:
-            typname = getattr(typ, "__name__", None)
-        rewriter = getattr(self, "rewrite_" + typname, None) if typname else None
-        if rewriter:
-            return rewriter(typ)
-        if isinstance(typ, TypeVar):
-            return self.rewrite_type_variable(typ)
-        return self.generic_rewrite(typ)
+            """Rewrite the given type by recursively visiting its components."""
+            if typ is Any or typ is NoneType or isinstance(typ, type) and not is_generic(typ):
+                return typ
+            if is_union(typ):
+                return self.rewrite_Union(typ)
+            if is_typed_dict(typ):
+                return self.rewrite_TypedDict(typ)
+            if is_generic(typ):
+                origin = getattr(typ, "__origin__", None)
+                if origin is Dict:
+                    return self.rewrite_Dict(typ)
+                elif origin is List:
+                    return self.rewrite_List(typ)
+                elif origin is Set:
+                    return self.rewrite_Set(typ)
+                elif origin is Tuple:
+                    return self.rewrite_Tuple(typ)
+                elif origin is Generator:
+                    return self.rewrite_Generator(typ)
+                elif origin is Union:
+                    return self.rewrite_Union(typ)
+                else:
+                    return self.generic_rewrite(typ)
+            if isinstance(typ, TypeVar):
+                return self.rewrite_type_variable(typ)
+            return self.generic_rewrite(typ)
 
 
 class TypeRewriter(GenericTypeRewriter[type]):
